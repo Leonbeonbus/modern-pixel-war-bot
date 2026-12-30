@@ -207,4 +207,40 @@ test('only staff can post, and the right role is pinged', async () => {
   assert.deepEqual(events.sent.first().payload.allowedMentions.roles, [store.data.ids.pingEvents]);
 });
 
-test('commands are valid', () => assert.equal(COMMANDS.length, 5));
+test('commands are valid', () => assert.equal(COMMANDS.length, 6));
+
+test('cleanup deletes only what was listed, never its own or locked things', async () => {
+  const guild = fakeGuild();
+  const store = storeFor(guild);
+  await setupServer(guild, store);
+  const own = [...guild.channels.cache.keys(), ...guild.roles.cache.keys()];
+  const add = (cache, id, extra) => cache.set(id, { id, name: id, type: 0, deletable: true, editable: true, delete: async () => cache.delete(id), ...extra });
+  const { cache: channels } = guild.channels;
+  const { cache: roles } = guild.roles;
+  add(channels, 'template-chat'); add(channels, 'community-rules');
+  add(roles, 'template-role'); add(roles, 'booster', { managed: true }); add(roles, 'above-bot', { editable: false });
+  guild.rulesChannelId = 'community-rules';
+  const admin = member(guild, 'owner', [], [P.Administrator]);
+  const run = (m) => { const i = press(guild, m, ''); i.isChatInputCommand = () => true; i.commandName = 'cleanup'; return i; };
+
+  const nobody = run(member(guild, 'nobody'));
+  await handle(nobody, store);
+  assert.match(nobody.out[0][1].content, /Only admins/);
+  await handle(press(guild, admin, 'cleanup:go'), store);
+  assert.ok(channels.has('template-chat'), 'nothing happens without a list first');
+
+  await handle(run(admin), store);
+  add(channels, 'made-after-list');
+  await handle(press(guild, member(guild, 'other', [], [P.Administrator]), 'cleanup:go'), store);
+  assert.ok(channels.has('template-chat'), 'someone else cannot confirm');
+  await handle(press(guild, admin, 'cleanup:go'), store);
+  assert.ok(!channels.has('template-chat') && !roles.has('template-role'));
+  for (const id of ['community-rules', 'made-after-list']) assert.ok(channels.has(id));
+  for (const id of ['booster', 'above-bot']) assert.ok(roles.has(id));
+  assert.ok(own.every((id) => channels.has(id) || roles.has(id)));
+
+  store.data.ids.general = 'gone';
+  const unsure = run(admin);
+  await handle(unsure, store);
+  assert.match(unsure.out[1][1], /Run \/setup first/);
+});

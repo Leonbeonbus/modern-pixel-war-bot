@@ -30,7 +30,7 @@ async function makeRoles(guild, ids) {
     const name = roleName(r.emoji, r.text);
     const existing = guild.roles.cache.get(ids[r.key]) ?? guild.roles.cache.find((x) => x.name === name);
     const role = existing ?? await guild.roles.create({
-      name, color: r.color, hoist: Boolean(r.hoist), permissions: r.permissions, reason: 'Server setup',
+      name, colors: { primaryColor: r.color }, hoist: Boolean(r.hoist), permissions: r.permissions, reason: 'Server setup',
     });
     ids[r.key] = role.id;
   }

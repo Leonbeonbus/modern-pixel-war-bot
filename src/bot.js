@@ -9,6 +9,7 @@ const { Store } = require('./store');
 const { setupServer } = require('./setup');
 const levels = require('./levels');
 const tickets = require('./tickets');
+const cleanup = require('./cleanup');
 
 const say = (interaction, content) => interaction.reply({ content, flags: MessageFlags.Ephemeral });
 
@@ -23,6 +24,8 @@ const COMMANDS = [
     .setDefaultMemberPermissions(P.ManageMessages)
     .addBooleanOption((o) => o.setName('ping').setDescription('Ping the Events role? Default: yes')),
   new SlashCommandBuilder().setName('setup').setDescription('Create any missing roles, channels and panels (admin)')
+    .setDefaultMemberPermissions(P.Administrator),
+  new SlashCommandBuilder().setName('cleanup').setDescription('Delete channels and roles I did not make. Shows the list first (admin)')
     .setDefaultMemberPermissions(P.Administrator),
 ].map((c) => c.setContexts(0).toJSON());
 
@@ -118,6 +121,7 @@ async function handle(interaction, store) {
       case 'event':
         if (!tickets.isStaff(interaction.member, store.data.ids)) return say(interaction, 'Only staff can do that.');
         return postForm(interaction, interaction.commandName);
+      case 'cleanup': return cleanup.preview(interaction, store);
       case 'setup': {
         if (!interaction.member.permissions.has(P.Administrator)) return say(interaction, 'Only admins can do that.');
         await interaction.deferReply({ flags: MessageFlags.Ephemeral });
@@ -130,6 +134,7 @@ async function handle(interaction, store) {
   if (!interaction.isButton() && !interaction.isModalSubmit()) return undefined;
   const [area, action, value] = interaction.customId.split(':');
   if (area === 'verify') return action === 'start' ? verifyStart(interaction, store) : verifyPick(interaction, store, value);
+  if (area === 'cleanup') return cleanup.press(interaction, store, action);
   if (area === 'ping') return togglePing(interaction, store, action);
   if (area === 'post') return publishPost(interaction, store, action, value === '1');
   if (area === 'ticket') {
