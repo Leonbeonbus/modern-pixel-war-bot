@@ -4,7 +4,7 @@
 const {
   ActionRowBuilder, ButtonBuilder, ButtonStyle, ChannelType, EmbedBuilder, OverwriteType, PermissionFlagsBits: P,
 } = require('discord.js');
-const { ROLES, OWNER_ROLE, STAFF_ROLES, PING_ROLES, CATEGORIES, RULES, TICKET_TYPES } = require('./layout');
+const { ROLES, OWNER_ROLE, STAFF_ROLES, PING_ROLES, CATEGORIES, TICKET_TYPES } = require('./layout');
 const { small, bold, channelName, voiceName, roleName, categoryName } = require('./style');
 
 const BOT_ALLOW = [P.ViewChannel, P.SendMessages, P.EmbedLinks, P.AttachFiles, P.ReadMessageHistory, P.Connect];
@@ -140,8 +140,8 @@ async function giveOwnerRole(guild, ids) {
   }
 }
 
-function panels(ids) {
-  const go = (key) => `<#${ids[key]}>`;
+// The rules and faq channels are left alone: Leon writes those himself.
+function panels() {
   const button = (id, label, emoji, style) => new ButtonBuilder().setCustomId(id).setLabel(label).setEmoji(emoji).setStyle(style);
   return {
     welcome: {
@@ -149,25 +149,10 @@ function panels(ids) {
         .setDescription("We're glad you're here. Make yourself at home and have fun! 💛")],
       components: [],
     },
-    faq: {
-      embeds: [new EmbedBuilder().setColor(0x5865f2).setTitle(`❓ ${bold('FAQ')}`).addFields(
-        { name: 'What kind of game is this?', value: 'A gun game where capture the flag is the main mode. You can play as infantry, or in tanks and jets.' },
-        { name: 'Can I roleplay?', value: `Yes, in private servers. Find people in ${go('squads')}.` },
-        { name: 'How do I level up here?', value: `Chat. You get XP at most once a minute. Check your level with \`/rank\` in ${go('commands')}.` },
-        { name: 'I have an idea for the game', value: `Post it in ${go('suggestions')}.` },
-        { name: 'I found a bug', value: `Post it in ${go('bugs')}.` },
-        { name: 'I need to report someone or a purchase went wrong', value: `Open a private ticket in ${go('tickets')}.` },
-      )],
-      components: [],
-    },
     verify: {
       embeds: [new EmbedBuilder().setColor(0x57f287).setTitle(`🪖 ${bold('Welcome to Modern Pixel War')}`)
         .setDescription('Press **Verify** and tap the right emoji to unlock the server.\n\nBy verifying you agree to follow the rules.')],
       components: [new ActionRowBuilder().addComponents(button('verify:start', 'Verify', '✅', ButtonStyle.Success))],
-    },
-    rules: {
-      embeds: [new EmbedBuilder().setColor(0xe74c3c).setTitle(`📜 ${bold('Server Rules')}`).setDescription(RULES.join('\n\n'))],
-      components: [],
     },
     roles: {
       embeds: [new EmbedBuilder().setColor(0x5865f2).setTitle(`🔔 ${bold('Get Roles')}`)
@@ -183,7 +168,7 @@ function panels(ids) {
 }
 
 async function postPanels(guild, ids) {
-  for (const [key, payload] of Object.entries(panels(ids))) {
+  for (const [key, payload] of Object.entries(panels())) {
     const channel = guild.channels.cache.get(ids[key]);
     if (!channel) continue;
     const id = ids[`panel_${key}`];
@@ -195,7 +180,7 @@ async function postPanels(guild, ids) {
 
 // One-time renames for servers that were set up with an older layout. Later manual renames are left alone.
 const RENAMED = { 2: ['gamechat', 'squads', 'voiceSquad1', 'voiceSquad2'], 3: ['squads'] };
-const LAYOUT_VERSION = 6;
+const LAYOUT_VERSION = 7;
 
 async function updateLayout(guild, store) {
   const from = store.data.layoutVersion ?? 1;
@@ -210,6 +195,9 @@ async function updateLayout(guild, store) {
       .catch((error) => { failed = true; console.error('Could not rename Admin:', error.message); });
   }
   if (from >= 4) await postPanels(guild, ids); // new welcome text
+  for (const key of ['rules', 'faq']) {
+    await removePanel(guild, ids, key).catch((error) => { failed = true; console.error(`Could not remove my ${key} message:`, error.message); });
+  }
   for (const ch of CATEGORIES.flatMap((c) => c.channels).filter((c) => renamed.includes(c.key))) {
     const channel = guild.channels.cache.get(ids[ch.key]);
     if (!channel) continue;
@@ -226,6 +214,15 @@ async function updateLayout(guild, store) {
   store.data.layoutVersion = LAYOUT_VERSION;
   await store.save();
   console.log('Channel names updated');
+}
+
+// Deletes the bot's own message in a channel it no longer posts in. Nobody else's messages are touched.
+async function removePanel(guild, ids, key) {
+  const id = ids[`panel_${key}`];
+  if (!id) return;
+  const message = await guild.channels.cache.get(ids[key])?.messages.fetch(id).catch(() => null);
+  if (message?.author.id === guild.client.user.id) await message.delete();
+  delete ids[`panel_${key}`];
 }
 
 const running = new Set();

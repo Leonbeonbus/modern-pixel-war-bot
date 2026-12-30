@@ -114,15 +114,6 @@ const CATEGORIES = [
   { key: 'catTickets', emoji: '📨', text: 'Open tickets', access: 'staff', channels: [] },
 ];
 
-const RULES = [
-  '**1.** Be respectful. No bullying, hate or threats.',
-  '**2.** No spam, ads or random server invites.',
-  '**3.** Keep it safe for all ages. Nothing sexual or gory.',
-  '**4.** No cheats, exploits, scams or account trading.',
-  '**5.** Never share personal info: yours or anyone else\'s.',
-  '**6.** Follow the Discord and Roblox rules, and listen to staff.',
-];
-
 const TICKET_TYPES = [
   { value: 'help', emoji: '❓', label: 'Help', description: 'Questions about the game or server' },
   { value: 'bug', emoji: '🐛', label: 'Bug report', description: 'Something in the game is broken' },
@@ -130,4 +121,4 @@ const TICKET_TYPES = [
   { value: 'purchase', emoji: '💎', label: 'Purchase problem', description: 'You bought something and did not get it' },
 ];
 
-module.exports = { ROLES, OWNER_ROLE, STAFF_ROLES, LEVEL_ROLES, PING_ROLES, VERIFIED_ROLE, CATEGORIES, RULES, TICKET_TYPES };
+module.exports = { ROLES, OWNER_ROLE, STAFF_ROLES, LEVEL_ROLES, PING_ROLES, VERIFIED_ROLE, CATEGORIES, TICKET_TYPES };

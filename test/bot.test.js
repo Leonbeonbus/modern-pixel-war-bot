@@ -293,7 +293,7 @@ test('version 3 servers get the new channels, a forum and the owner role', async
     ids.suggestions = old.id;
     store.data.layoutVersion = 3;
     await updateLayout(guild, store);
-    assert.equal(store.data.layoutVersion, 6);
+    assert.equal(store.data.layoutVersion, 7);
     const suggestions = guild.channels.cache.get(store.data.ids.suggestions);
     assert.equal(suggestions.type, forums ? ChannelType.GuildForum : ChannelType.GuildText);
     assert.equal(guild.channels.cache.has(old.id), !forums, 'empty old channel is replaced only when the forum exists');
@@ -334,3 +334,23 @@ test('polls: staff only', async () => {
 });
 
 test('ordinals', () => assert.deepEqual([1, 2, 3, 4, 10, 11, 12, 13, 21, 22, 101, 111].map(ordinal), ['1st', '2nd', '3rd', '4th', '10th', '11th', '12th', '13th', '21st', '22nd', '101st', '111th']));
+
+test('the bot removes only its own rules and faq messages and never posts there again', async () => {
+  const guild = fakeGuild();
+  const store = storeFor(guild);
+  await setupServer(guild, store);
+  const { ids } = store.data;
+  const rules = guild.channels.cache.get(ids.rules);
+  const faq = guild.channels.cache.get(ids.faq);
+  assert.equal(rules.sent.size + faq.sent.size, 0);
+  ids.panel_rules = (await rules.send({ content: 'bot rules' })).id;
+  const mine = await rules.send({ content: 'written by Leon' });
+  mine.author = { id: 'leon' };
+  ids.panel_faq = 'already deleted by Leon';
+  store.data.layoutVersion = 6;
+  await updateLayout(guild, store);
+  await setupServer(guild, store);
+  assert.deepEqual([...rules.sent.keys()], [mine.id]);
+  assert.equal(faq.sent.size, 0);
+  assert.ok(!('panel_rules' in ids) && !('panel_faq' in ids));
+});
