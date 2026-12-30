@@ -23,6 +23,11 @@ const COMMANDS = [
   new SlashCommandBuilder().setName('event').setDescription('Post an event (staff)')
     .setDefaultMemberPermissions(P.ManageMessages)
     .addBooleanOption((o) => o.setName('ping').setDescription('Ping the Events role? Default: yes')),
+  new SlashCommandBuilder().setName('sneakpeek').setDescription('Post a sneak peek (staff)')
+    .setDefaultMemberPermissions(P.ManageMessages)
+    .addAttachmentOption((o) => o.setName('file').setDescription('Picture or clip, up to 10 MB').setRequired(true))
+    .addStringOption((o) => o.setName('text').setDescription('What are we looking at?').setMaxLength(1500))
+    .addBooleanOption((o) => o.setName('ping').setDescription('Ping the Sneak Peeks role? Default: yes')),
   [1, 2, 3, 4, 5, 6].reduce(
     (c, n) => c.addStringOption((o) => o.setName(`answer${n}`).setDescription(`Answer ${n}`).setMaxLength(55).setRequired(n <= 2)),
     new SlashCommandBuilder().setName('poll').setDescription('Post a poll (staff)')
@@ -133,6 +138,26 @@ async function publishPost(interaction, store, kind, ping) {
   return say(interaction, `Posted in ${channel}.`);
 }
 
+async function publishSneakPeek(interaction, store) {
+  const { ids } = store.data;
+  if (!tickets.isStaff(interaction.member, ids)) return say(interaction, 'Only staff can do that.');
+  const channel = interaction.guild.channels.cache.get(ids.sneakpeeks);
+  if (!channel) return say(interaction, 'The sneak peeks channel is missing. Ask an admin to run /setup.');
+  const file = interaction.options.getAttachment('file');
+  if (!/^(image|video)\//.test(file.contentType ?? '')) return say(interaction, 'That file has to be a picture or a clip.');
+  if (file.size > 10 * 1024 * 1024) return say(interaction, 'That file is too big. I can post up to 10 MB.');
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+  const role = (interaction.options.getBoolean('ping') ?? true) && interaction.guild.roles.cache.has(ids.pingSneakpeeks) ? ids.pingSneakpeeks : null;
+  const text = interaction.options.getString('text');
+  // Uploaded again, because the link to a command's file stops working after a while.
+  await channel.send({
+    content: [`👀 ${bold('Sneak Peek')}${role ? ` <@&${role}>` : ''}`, text].filter(Boolean).join('\n'),
+    allowedMentions: { roles: role ? [role] : [] },
+    files: [{ attachment: file.url, name: file.name }],
+  });
+  return interaction.editReply(`Posted in ${channel}.`);
+}
+
 async function publishPoll(interaction, store) {
   const { ids } = store.data;
   if (!tickets.isStaff(interaction.member, ids)) return say(interaction, 'Only staff can do that.');
@@ -161,6 +186,7 @@ async function handle(interaction, store) {
       case 'event':
         if (!tickets.isStaff(interaction.member, store.data.ids)) return say(interaction, 'Only staff can do that.');
         return postForm(interaction, interaction.commandName);
+      case 'sneakpeek': return publishSneakPeek(interaction, store);
       case 'poll': return publishPoll(interaction, store);
       case 'cleanup': return cleanup.preview(interaction, store);
       case 'setup': {

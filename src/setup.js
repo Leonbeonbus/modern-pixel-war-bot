@@ -25,9 +25,9 @@ function overwrites(guild, ids, access) {
   return [...list, { id: guild.client.user.id, type: OverwriteType.Member, allow: BOT_ALLOW, deny: [] }];
 }
 
-async function makeRoles(guild, ids) {
+async function makeRoles(guild, ids, only) {
   let made = 0;
-  for (const r of ROLES) {
+  for (const r of ROLES.filter((x) => !only || only.includes(x.key))) {
     const name = roleName(r.emoji, r.text);
     const existing = guild.roles.cache.get(ids[r.key]) ?? guild.roles.cache.find((x) => x.name === name);
     const role = existing ?? await guild.roles.create({
@@ -64,10 +64,13 @@ async function removeIfEmpty(channel) {
   else console.log(`Kept the old ${channel.name} channel because it has messages`);
 }
 
-async function makeChannels(guild, ids) {
+// only: make just these channels. Channels someone deleted on purpose stay deleted.
+async function makeChannels(guild, ids, only) {
   let made = 0;
   let brackets = ids.brackets ?? '[]';
   for (const cat of CATEGORIES) {
+    const wanted = only ? cat.channels.filter((c) => only.includes(c.key)) : cat.channels;
+    if (only && !wanted.length) continue;
     const catName = categoryName(cat.emoji, cat.text);
     const category = guild.channels.cache.get(ids[cat.key])
       ?? guild.channels.cache.find((c) => c.type === ChannelType.GuildCategory && c.name === catName)
@@ -78,7 +81,7 @@ async function makeChannels(guild, ids) {
       });
     ids[cat.key] = category.id;
 
-    for (const ch of cat.channels) {
+    for (const ch of wanted) {
       const ending = small(ch.text).replace(/\s+/g, '-');
       const type = ch.voice ? ChannelType.GuildVoice : ChannelType.GuildText;
       const types = ch.forum ? [ChannelType.GuildForum, ChannelType.GuildText] : [type];
@@ -156,7 +159,7 @@ function panels() {
     },
     roles: {
       embeds: [new EmbedBuilder().setColor(0x5865f2).setTitle(`🔔 ${bold('Get Roles')}`)
-        .setDescription('Pick what you want to be pinged for. Press again to remove it.\n\n📢 **Announcements**: news and game updates\n🎉 **Events**: events in the game and server')],
+        .setDescription('Pick what you want to be pinged for. Press again to remove it.\n\n📢 **Announcements**: news and game updates\n🎉 **Events**: events in the game and server\n👀 **Sneak Peeks**: a first look at new things')],
       components: [new ActionRowBuilder().addComponents(PING_ROLES.map((r) => button(`ping:${r.key}`, r.text, r.emoji, ButtonStyle.Primary)))],
     },
     tickets: {
@@ -167,8 +170,8 @@ function panels() {
   };
 }
 
-async function postPanels(guild, ids) {
-  for (const [key, payload] of Object.entries(panels())) {
+async function postPanels(guild, ids, only) {
+  for (const [key, payload] of Object.entries(panels()).filter(([k]) => !only || only.includes(k))) {
     const channel = guild.channels.cache.get(ids[key]);
     if (!channel) continue;
     const id = ids[`panel_${key}`];
@@ -180,7 +183,7 @@ async function postPanels(guild, ids) {
 
 // One-time renames for servers that were set up with an older layout. Later manual renames are left alone.
 const RENAMED = { 2: ['gamechat', 'squads', 'voiceSquad1', 'voiceSquad2'], 3: ['squads'] };
-const LAYOUT_VERSION = 7;
+const LAYOUT_VERSION = 8;
 
 async function updateLayout(guild, store) {
   const from = store.data.layoutVersion ?? 1;
@@ -194,7 +197,13 @@ async function updateLayout(guild, store) {
     await guild.roles.cache.get(ids.admin)?.edit({ name: roleName(admin.emoji, admin.text) })
       .catch((error) => { failed = true; console.error('Could not rename Admin:', error.message); });
   }
-  if (from >= 4) await postPanels(guild, ids); // new welcome text
+  if (from >= 4 && from < 7) await postPanels(guild, ids, ['welcome']); // new welcome text
+  if (from >= 4) {
+    // Version 8: sneak peek pings.
+    await makeRoles(guild, ids, ['pingSneakpeeks']);
+    await makeChannels(guild, ids, ['sneakpeeks']);
+    await postPanels(guild, ids, ['roles']);
+  }
   for (const key of ['rules', 'faq']) {
     await removePanel(guild, ids, key).catch((error) => { failed = true; console.error(`Could not remove my ${key} message:`, error.message); });
   }

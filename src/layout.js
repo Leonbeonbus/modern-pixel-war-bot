@@ -25,6 +25,7 @@ const LEVEL_ROLES = [
 const PING_ROLES = [
   { key: 'pingAnnouncements', emoji: '📢', text: 'Announcements', color: 0x95a5a6, permissions: [] },
   { key: 'pingEvents', emoji: '🎉', text: 'Events', color: 0x95a5a6, permissions: [] },
+  { key: 'pingSneakpeeks', emoji: '👀', text: 'Sneak Peeks', color: 0x95a5a6, permissions: [] },
 ];
 
 const VERIFIED_ROLE = { key: 'verified', emoji: '✅', text: 'Verified', color: 0x57f287, permissions: [] };
@@ -60,7 +61,7 @@ const CATEGORIES = [
     channels: [
       { key: 'announcements', emoji: '📢', text: 'announcements', access: 'read', topic: 'News about Modern Pixel War' },
       { key: 'updatelog', emoji: '🛠️', text: 'update log', access: 'read', topic: 'What changed in each game update' },
-      { key: 'sneakpeeks', emoji: '👀', text: 'sneak peeks', access: 'read', topic: 'A look at what is coming' },
+      { key: 'sneakpeeks', emoji: '👀', text: 'sneak peeks', access: 'read', topic: 'A look at what is coming. Staff post with /sneakpeek' },
       { key: 'events', emoji: '🎉', text: 'events', access: 'read', topic: 'Events in the game and in the server' },
       { key: 'giveaways', emoji: '🎁', text: 'giveaways', access: 'read', topic: 'Win things here' },
       { key: 'polls', emoji: '📊', text: 'polls', access: 'read', topic: 'Vote on what happens next. Staff post with /poll' },

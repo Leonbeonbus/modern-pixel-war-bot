@@ -44,7 +44,7 @@ function fakeGuild({ stripBrackets = false, forums = true } = {}) {
         send: async (p) => {
           (p.embeds ?? []).forEach(json); (p.components ?? []).forEach(json);
           const m = { id: id(), author: { id: 'bot' }, payload: p, createdTimestamp: next, attachments: new Collection() };
-          for (const f of p.files ?? []) { const url = `file:${m.id}`; files.set(url, f.attachment.toString()); m.attachments.set(m.id, { name: f.name, url }); }
+          for (const f of p.files ?? []) { const url = `file:${m.id}`; files.set(url, String(f.attachment)); m.attachments.set(m.id, { name: f.name, url }); }
           m.edit = async (q) => { m.payload = q; return m; };
           m.delete = async () => { sent.delete(m.id); };
           sent.set(m.id, m);
@@ -218,7 +218,7 @@ test('only staff can post, and the right role is pinged', async () => {
   assert.deepEqual(events.sent.first().payload.allowedMentions.roles, [store.data.ids.pingEvents]);
 });
 
-test('commands are valid', () => assert.equal(COMMANDS.length, 7));
+test('commands are valid', () => assert.equal(COMMANDS.length, 8));
 
 test('cleanup deletes only what was listed, never its own or locked things', async () => {
   const guild = fakeGuild();
@@ -293,7 +293,7 @@ test('version 3 servers get the new channels, a forum and the owner role', async
     ids.suggestions = old.id;
     store.data.layoutVersion = 3;
     await updateLayout(guild, store);
-    assert.equal(store.data.layoutVersion, 7);
+    assert.equal(store.data.layoutVersion, 8);
     const suggestions = guild.channels.cache.get(store.data.ids.suggestions);
     assert.equal(suggestions.type, forums ? ChannelType.GuildForum : ChannelType.GuildText);
     assert.equal(guild.channels.cache.has(old.id), !forums, 'empty old channel is replaced only when the forum exists');
@@ -353,4 +353,45 @@ test('the bot removes only its own rules and faq messages and never posts there 
   assert.deepEqual([...rules.sent.keys()], [mine.id]);
   assert.equal(faq.sent.size, 0);
   assert.ok(!('panel_rules' in ids) && !('panel_faq' in ids));
+});
+
+test('version 7 servers get the sneak peek role, and deleted channels stay deleted', async () => {
+  const guild = fakeGuild();
+  const store = storeFor(guild);
+  await setupServer(guild, store);
+  const { ids } = store.data;
+  guild.roles.cache.delete(ids.pingSneakpeeks); delete ids.pingSneakpeeks;
+  guild.channels.cache.delete(ids.memes);
+  const welcome = guild.channels.cache.get(ids.welcome);
+  welcome.sent.clear();
+  const before = guild.channels.cache.size;
+  store.data.layoutVersion = 7;
+  await updateLayout(guild, store);
+  assert.equal(store.data.layoutVersion, 8);
+  assert.ok(guild.roles.cache.has(ids.pingSneakpeeks));
+  assert.equal(guild.channels.cache.size, before);
+  assert.equal(welcome.sent.size, 0, 'a deleted welcome message is not posted again');
+  const panel = guild.channels.cache.get(ids.roles).sent;
+  assert.equal(panel.size, 1);
+  assert.equal(panel.first().payload.components[0].toJSON().components.length, 3);
+});
+
+test('sneak peeks: staff only, pictures and clips only, pings the role', async () => {
+  const guild = fakeGuild();
+  const store = storeFor(guild);
+  await setupServer(guild, store);
+  const { ids } = store.data;
+  const channel = guild.channels.cache.get(ids.sneakpeeks);
+  const run = (m, file) => Object.assign(press(guild, m, ''), {
+    isChatInputCommand: () => true, commandName: 'sneakpeek',
+    options: { getAttachment: () => file, getString: () => 'New jet @everyone', getBoolean: () => null },
+  });
+  const image = { url: 'https://example.com/a.png', name: 'a.png', size: 1000, contentType: 'image/png' };
+  const staff = member(guild, 'm', [ids.mod]);
+  await handle(run(member(guild, 'u'), image), store);
+  await handle(run(staff, { ...image, contentType: 'application/zip' }), store);
+  await handle(run(staff, { ...image, size: 20 * 1024 * 1024 }), store);
+  assert.equal(channel.sent.size, 0);
+  await handle(run(staff, image), store);
+  assert.deepEqual(channel.sent.first().payload.allowedMentions, { roles: [ids.pingSneakpeeks] });
 });
