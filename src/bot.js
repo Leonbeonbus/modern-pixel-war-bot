@@ -1,0 +1,214 @@
+'use strict';
+const {
+  ActionRowBuilder, ButtonBuilder, ButtonStyle, Client, EmbedBuilder, Events, GatewayIntentBits, MessageFlags,
+  ModalBuilder, PermissionFlagsBits: P, SlashCommandBuilder, TextInputBuilder, TextInputStyle,
+} = require('discord.js');
+const { PING_ROLES } = require('./layout');
+const { bold } = require('./style');
+const { Store } = require('./store');
+const { setupServer } = require('./setup');
+const levels = require('./levels');
+const tickets = require('./tickets');
+
+const say = (interaction, content) => interaction.reply({ content, flags: MessageFlags.Ephemeral });
+
+const COMMANDS = [
+  new SlashCommandBuilder().setName('rank').setDescription('Show your level')
+    .addUserOption((o) => o.setName('user').setDescription('Someone else')),
+  new SlashCommandBuilder().setName('leaderboard').setDescription('Show the top 10 chatters'),
+  new SlashCommandBuilder().setName('announce').setDescription('Post an announcement (staff)')
+    .setDefaultMemberPermissions(P.ManageMessages)
+    .addBooleanOption((o) => o.setName('ping').setDescription('Ping the Announcements role? Default: yes')),
+  new SlashCommandBuilder().setName('event').setDescription('Post an event (staff)')
+    .setDefaultMemberPermissions(P.ManageMessages)
+    .addBooleanOption((o) => o.setName('ping').setDescription('Ping the Events role? Default: yes')),
+  new SlashCommandBuilder().setName('setup').setDescription('Create any missing roles, channels and panels (admin)')
+    .setDefaultMemberPermissions(P.Administrator),
+].map((c) => c.setContexts(0).toJSON());
+
+// ---------- verification ----------
+const EMOJIS = [['🪖', 'helmet'], ['🚁', 'helicopter'], ['💣', 'bomb'], ['🎯', 'target'], ['🚀', 'rocket'], ['🛡️', 'shield'], ['⭐', 'star'], ['🔥', 'fire']];
+const pending = new Map();
+
+async function verifyStart(interaction, store) {
+  if (interaction.member.roles.cache.has(store.data.ids.verified)) return say(interaction, 'You are already verified.');
+  const options = [...EMOJIS].sort(() => Math.random() - 0.5).slice(0, 5);
+  const answer = Math.floor(Math.random() * options.length);
+  pending.set(interaction.user.id, answer);
+  setTimeout(() => pending.delete(interaction.user.id), 5 * 60_000).unref?.();
+  return interaction.reply({
+    flags: MessageFlags.Ephemeral,
+    content: `Tap the **${options[answer][1]}** to verify.`,
+    components: [new ActionRowBuilder().addComponents(options.map(([emoji], i) => new ButtonBuilder()
+      .setCustomId(`verify:pick:${i}`).setEmoji(emoji).setStyle(ButtonStyle.Secondary)))],
+  });
+}
+
+async function verifyPick(interaction, store, pick) {
+  const answer = pending.get(interaction.user.id);
+  pending.delete(interaction.user.id);
+  if (answer === undefined || answer !== Number(pick)) {
+    return interaction.update({ content: 'That was not it. Press **Verify** to try again.', components: [] });
+  }
+  const { ids, xp } = store.data;
+  await interaction.member.roles.add(ids.verified, 'Verified');
+  await levels.syncRankRole(interaction.member, levels.progress(xp[interaction.user.id] ?? 0).level, ids).catch(() => {});
+  await interaction.update({ content: `✅ You're in! Say hi in <#${ids.general}> and pick your pings in <#${ids.roles}>.`, components: [] });
+  const general = interaction.guild.channels.cache.get(ids.general);
+  await general?.send({ content: `🪖 ${interaction.user} just enlisted. Welcome to **Modern Pixel War**!` }).catch(() => {});
+}
+
+// ---------- ping roles ----------
+async function togglePing(interaction, store, key) {
+  const role = PING_ROLES.find((r) => r.key === key);
+  const id = role && store.data.ids[role.key];
+  if (!id) return say(interaction, 'That role is missing. Ask an admin to run /setup.');
+  const has = interaction.member.roles.cache.has(id);
+  await (has ? interaction.member.roles.remove(id) : interaction.member.roles.add(id));
+  return say(interaction, has ? `${role.emoji} You won't be pinged for ${role.text} anymore.` : `${role.emoji} You'll be pinged for ${role.text}.`);
+}
+
+// ---------- announcements and events ----------
+const POSTS = {
+  announce: { title: 'New announcement', channel: 'announcements', role: 'pingAnnouncements', emoji: '📢', color: 0x5865f2 },
+  event: { title: 'New event', channel: 'events', role: 'pingEvents', emoji: '🎉', color: 0xe91e63 },
+};
+
+function postForm(interaction, kind) {
+  const ping = interaction.options.getBoolean('ping') ?? true;
+  const input = (id, label, style, max, required = true) => new ActionRowBuilder().addComponents(
+    new TextInputBuilder().setCustomId(id).setLabel(label).setStyle(style).setMaxLength(max).setRequired(required),
+  );
+  return interaction.showModal(new ModalBuilder().setCustomId(`post:${kind}:${ping ? 1 : 0}`).setTitle(POSTS[kind].title).addComponents(
+    input('title', 'Title', TextInputStyle.Short, 200),
+    ...(kind === 'event' ? [input('when', 'When is it?', TextInputStyle.Short, 200)] : []),
+    input('text', 'Text', TextInputStyle.Paragraph, 3500),
+    input('image', 'Picture link (optional)', TextInputStyle.Short, 500, false),
+  ));
+}
+
+async function publishPost(interaction, store, kind, ping) {
+  const { ids } = store.data;
+  if (!tickets.isStaff(interaction.member, ids)) return say(interaction, 'Only staff can do that.');
+  const post = POSTS[kind];
+  const channel = interaction.guild.channels.cache.get(ids[post.channel]);
+  if (!channel) return say(interaction, 'That channel is missing. Ask an admin to run /setup.');
+  const field = (id) => interaction.fields.getTextInputValue(id);
+  const image = field('image').trim();
+  if (image && !/^https?:\/\/\S+$/.test(image)) return say(interaction, 'The picture link must start with https://');
+  const embed = new EmbedBuilder().setColor(post.color).setTitle(`${post.emoji} ${field('title')}`)
+    .setDescription(field('text')).setFooter({ text: `Posted by ${interaction.user.displayName}` }).setTimestamp();
+  if (kind === 'event') embed.addFields({ name: '🕒 When', value: field('when') });
+  if (image) embed.setImage(image);
+  const roleId = ids[post.role];
+  await channel.send({
+    ...(ping && { content: `<@&${roleId}>`, allowedMentions: { roles: [roleId] } }),
+    embeds: [embed],
+  });
+  return say(interaction, `Posted in ${channel}.`);
+}
+
+// ---------- routing ----------
+async function handle(interaction, store) {
+  if (interaction.isChatInputCommand()) {
+    switch (interaction.commandName) {
+      case 'rank': return interaction.reply({ embeds: [levels.rankEmbed(interaction.options.getUser('user') ?? interaction.user, store)] });
+      case 'leaderboard': return interaction.reply({ embeds: [levels.leaderboardEmbed(store)], allowedMentions: { parse: [] } });
+      case 'announce':
+      case 'event':
+        if (!tickets.isStaff(interaction.member, store.data.ids)) return say(interaction, 'Only staff can do that.');
+        return postForm(interaction, interaction.commandName);
+      case 'setup': {
+        if (!interaction.member.permissions.has(P.Administrator)) return say(interaction, 'Only admins can do that.');
+        await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+        const done = await setupServer(interaction.guild, store);
+        return interaction.editReply(done ? '✅ Everything is set up.' : 'Setup is already running.');
+      }
+      default: return undefined;
+    }
+  }
+  if (!interaction.isButton() && !interaction.isModalSubmit()) return undefined;
+  const [area, action, value] = interaction.customId.split(':');
+  if (area === 'verify') return action === 'start' ? verifyStart(interaction, store) : verifyPick(interaction, store, value);
+  if (area === 'ping') return togglePing(interaction, store, action);
+  if (area === 'post') return publishPost(interaction, store, action, value === '1');
+  if (area === 'ticket') {
+    if (action === 'new') return tickets.showForm(interaction, store, value);
+    if (action === 'form') return tickets.create(interaction, store, value);
+    if (action === 'close') return tickets.close(interaction, store);
+    if (action === 'reopen') return tickets.reopen(interaction, store);
+    if (action === 'delete') return tickets.remove(interaction, store);
+  }
+  return undefined;
+}
+
+function createBot() {
+  const client = new Client({
+    intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMessages],
+    allowedMentions: { parse: ['users'] },
+  });
+  const stores = new Map();
+
+  async function start(guild) {
+    if (stores.has(guild.id)) return;
+    const store = new Store(guild);
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        await store.load();
+        break;
+      } catch (error) {
+        console.error(`Could not read saved data (try ${attempt}):`, error.message);
+        if (attempt >= 5) throw error;
+        await new Promise((r) => { setTimeout(r, attempt * 3000); });
+      }
+    }
+    stores.set(guild.id, store);
+    await guild.commands.set(COMMANDS);
+    if (!store.data.setupDone) {
+      console.log(`Setting up ${guild.name}...`);
+      await setupServer(guild, store);
+    }
+    console.log(`Ready in ${guild.name}`);
+  }
+  const startSafely = (guild) => start(guild).catch((e) => console.error(`Start failed in ${guild.name}:`, e));
+
+  client.once(Events.ClientReady, async () => {
+    console.log(`Logged in as ${client.user.tag}`);
+    client.user.setActivity('Modern Pixel War');
+    for (const guild of client.guilds.cache.values()) await startSafely(guild);
+  });
+  client.on(Events.GuildCreate, startSafely);
+  client.on(Events.Error, (e) => console.error('Discord error:', e.message));
+  client.on(Events.MessageCreate, (message) => {
+    const store = stores.get(message.guildId);
+    if (store) levels.onMessage(message, store).catch((e) => console.error('XP failed:', e.message));
+  });
+  client.on(Events.ChannelDelete, (channel) => {
+    const store = stores.get(channel.guildId);
+    if (store?.data.tickets[channel.id]) {
+      delete store.data.tickets[channel.id];
+      store.touch();
+    }
+  });
+  client.on(Events.InteractionCreate, async (interaction) => {
+    try {
+      const store = stores.get(interaction.guildId);
+      if (!store) {
+        if (interaction.isRepliable()) await say(interaction, 'I am still starting. Try again in a moment.');
+        return;
+      }
+      await handle(interaction, store);
+    } catch (error) {
+      console.error('Interaction failed:', error);
+      const content = 'Something went wrong. Try again, or tell staff.';
+      if (!interaction.isRepliable()) return;
+      await (interaction.deferred && !interaction.replied ? interaction.editReply(content)
+        : interaction.replied ? interaction.followUp({ content, flags: MessageFlags.Ephemeral })
+          : say(interaction, content)).catch(() => {});
+    }
+  });
+
+  return { client, stores };
+}
+
+module.exports = { createBot, handle, COMMANDS };

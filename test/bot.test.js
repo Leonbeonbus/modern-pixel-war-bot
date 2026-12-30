@@ -1,0 +1,210 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { Collection, ChannelType, PermissionsBitField, PermissionFlagsBits: P } = require('discord.js');
+const { Store } = require('../src/store');
+const { setupServer } = require('../src/setup');
+const { handle, COMMANDS } = require('../src/bot');
+const levels = require('../src/levels');
+const { ROLES, CATEGORIES } = require('../src/layout');
+
+let next = 1000;
+const id = () => String(++next);
+const json = (x) => (x?.toJSON ? x.toJSON() : x);
+
+// A small stand-in for a Discord server. stripBrackets copies Discord removing [ ] from text channel names.
+function fakeGuild({ stripBrackets = false } = {}) {
+  const files = new Map();
+  const client = { user: { id: 'bot' } };
+  const roles = new Collection([['everyone', { id: 'everyone', name: '@everyone' }]]);
+  const channels = new Collection();
+  const guild = { id: 'guild', name: 'Test', client, files };
+  const clean = (name, type) => (stripBrackets && type === ChannelType.GuildText ? name.replace(/[[\]]/g, '') : name);
+
+  guild.roles = {
+    cache: roles, everyone: roles.get('everyone'), fetch: async () => roles,
+    create: async (o) => { assert.ok(o.name.length <= 100); const r = { id: id(), ...o }; roles.set(r.id, r); return r; },
+  };
+  guild.channels = {
+    cache: channels, fetch: async () => channels,
+    create: async (o) => {
+      assert.ok(o.name.length <= 100);
+      for (const w of o.permissionOverwrites ?? []) assert.ok(w.id, `missing id in ${o.name}`);
+      const sent = new Collection();
+      const c = {
+        id: id(), ...o, name: clean(o.name, o.type), sent, guild,
+        setName: async (n) => { c.name = clean(n, o.type); return c; },
+        delete: async () => { channels.delete(c.id); },
+        toString: () => `<#${c.id}>`,
+        permissionOverwrites: { edits: [], edit: async (...a) => { c.permissionOverwrites.edits.push(a); } },
+        send: async (p) => {
+          (p.embeds ?? []).forEach(json); (p.components ?? []).forEach(json);
+          const m = { id: id(), author: { id: 'bot' }, payload: p, createdTimestamp: next, attachments: new Collection() };
+          for (const f of p.files ?? []) { const url = `file:${m.id}`; files.set(url, f.attachment.toString()); m.attachments.set(m.id, { name: f.name, url }); }
+          m.edit = async (q) => { m.payload = q; return m; };
+          m.delete = async () => { sent.delete(m.id); };
+          sent.set(m.id, m);
+          return m;
+        },
+        messages: { fetch: async (q) => (typeof q === 'string' ? sent.get(q) ?? Promise.reject(new Error('gone')) : sent) },
+      };
+      channels.set(c.id, c);
+      return c;
+    },
+  };
+  return guild;
+}
+
+const storeFor = (guild) => new Store(guild, { delay: 5, download: async (url) => guild.files.get(url) });
+
+function member(guild, userId, roleIds = [], permissions = []) {
+  const cache = new Collection(roleIds.map((r) => [r, true]));
+  const each = (x, fn) => (Array.isArray(x) ? x : [x]).forEach((r) => { assert.ok(r); fn(r); });
+  return { id: userId, permissions: new PermissionsBitField(permissions), roles: { cache, add: async (r) => each(r, (x) => cache.set(x, true)), remove: async (r) => each(r, (x) => cache.delete(x)) } };
+}
+
+function press(guild, m, customId, { fields, channelId } = {}) {
+  const out = [];
+  const record = (kind) => async (p) => { (p?.components ?? []).forEach(json); (p?.embeds ?? []).forEach(json); out.push([kind, p]); };
+  const user = { id: m.id, username: m.id, displayName: m.id, toString: () => `<@${m.id}>`, displayAvatarURL: () => 'https://example.com/a.png' };
+  return {
+    out, guild, user, member: m, guildId: guild.id, customId, channelId, channel: guild.channels.cache.get(channelId),
+    isChatInputCommand: () => false, isButton: () => !fields, isModalSubmit: () => Boolean(fields), isRepliable: () => true,
+    fields: { getTextInputValue: (k) => fields[k] ?? '' },
+    reply: record('reply'), update: record('update'), deferReply: record('defer'), deferUpdate: record('defer'), editReply: record('edit'),
+    showModal: async (x) => { out.push(['modal', x.toJSON()]); },
+  };
+}
+
+for (const stripBrackets of [false, true]) {
+  test(`setup builds the server once (brackets stripped: ${stripBrackets})`, async () => {
+    const guild = fakeGuild({ stripBrackets });
+    const store = storeFor(guild);
+    await setupServer(guild, store);
+    const counts = () => [guild.roles.cache.size, guild.channels.cache.size];
+    const first = counts();
+    assert.deepEqual(first, [ROLES.length + 1, CATEGORIES.length + CATEGORIES.flatMap((c) => c.channels).length]);
+    const commands = guild.channels.cache.get(store.data.ids.commands).name;
+    assert.equal(commands, stripBrackets ? '【🤖】ʙᴏᴛ-ᴄᴏᴍᴍᴀɴᴅꜱ' : '[🤖]ʙᴏᴛ-ᴄᴏᴍᴍᴀɴᴅꜱ');
+
+    await setupServer(guild, store);
+    assert.deepEqual(counts(), first, 'running again adds nothing');
+    assert.equal(guild.channels.cache.get(store.data.ids.verify).sent.size, 1, 'panel is edited, not reposted');
+
+    store.data.ids = {};
+    await setupServer(guild, store);
+    assert.deepEqual(counts(), first, 'finds its own channels by name if the save is lost');
+  });
+}
+
+test('data survives a restart and a failed read never wipes it', async () => {
+  const guild = fakeGuild();
+  const store = storeFor(guild);
+  await setupServer(guild, store);
+  store.data.xp.leon = 1234;
+  await store.save();
+  assert.equal(guild.channels.cache.get(store.data.ids.data).sent.size, 1, 'only the newest save is kept');
+  const again = await storeFor(guild).load();
+  assert.equal(again.data.xp.leon, 1234);
+  assert.equal(again.data.setupDone, true);
+  await assert.rejects(new Store(guild, { download: async () => { throw new Error('offline'); } }).load());
+});
+
+test('verification gives the role only for the right emoji', async () => {
+  const guild = fakeGuild();
+  const store = storeFor(guild);
+  await setupServer(guild, store);
+  const m = member(guild, 'newbie');
+  const names = { helmet: '🪖', helicopter: '🚁', bomb: '💣', target: '🎯', rocket: '🚀', shield: '🛡️', star: '⭐', fire: '🔥' };
+  const challenge = async () => {
+    const i = press(guild, m, 'verify:start');
+    await handle(i, store);
+    const p = i.out[0][1];
+    const want = names[p.content.match(/\*\*(\w+)\*\*/)[1]];
+    return p.components[0].toJSON().components.findIndex((b) => b.emoji.name === want);
+  };
+  const right = await challenge();
+  await handle(press(guild, m, `verify:pick:${(right + 1) % 5}`), store);
+  assert.ok(!m.roles.cache.has(store.data.ids.verified));
+  await handle(press(guild, m, `verify:pick:${right}`), store);
+  assert.ok(!m.roles.cache.has(store.data.ids.verified), 'an old challenge cannot be reused');
+  await handle(press(guild, m, `verify:pick:${await challenge()}`), store);
+  assert.ok(m.roles.cache.has(store.data.ids.verified));
+});
+
+test('chatting gives XP with a cooldown and swaps rank roles', async () => {
+  const guild = fakeGuild();
+  const store = storeFor(guild);
+  await setupServer(guild, store);
+  const m = member(guild, 'chatter');
+  const message = { author: { id: 'chatter', bot: false, toString: () => '<@chatter>' }, member: m, guild, guildId: guild.id, channelId: 'x' };
+  const say = (now) => levels.onMessage(message, store, { now, random: () => 0 });
+  await say(1e6); await say(1e6 + 1000);
+  assert.equal(store.data.xp.chatter, 15);
+  const total = (level) => Array.from({ length: level }, (_, l) => levels.needed(l)).reduce((a, b) => a + b, 0);
+  store.data.xp.chatter = total(5) - 1;
+  assert.equal(await say(2e6), 5);
+  assert.ok(m.roles.cache.has(store.data.ids.level5));
+  store.data.xp.chatter = total(10) - 1;
+  assert.equal(await say(3e6), 10);
+  assert.ok(m.roles.cache.has(store.data.ids.level10) && !m.roles.cache.has(store.data.ids.level5));
+  assert.equal(guild.channels.cache.get(store.data.ids.levelups).sent.size, 2);
+  levels.rankEmbed({ id: 'chatter', username: 'c', displayAvatarURL: () => 'https://example.com/a.png' }, store).toJSON();
+  levels.leaderboardEmbed(store).toJSON();
+});
+
+test('ping roles toggle', async () => {
+  const guild = fakeGuild();
+  const store = storeFor(guild);
+  await setupServer(guild, store);
+  const m = member(guild, 'u');
+  await handle(press(guild, m, 'ping:pingEvents'), store);
+  assert.ok(m.roles.cache.has(store.data.ids.pingEvents));
+  await handle(press(guild, m, 'ping:pingEvents'), store);
+  assert.ok(!m.roles.cache.has(store.data.ids.pingEvents));
+});
+
+test('ticket: open, one at a time, close, reopen, delete', async () => {
+  const guild = fakeGuild();
+  const store = storeFor(guild);
+  await setupServer(guild, store);
+  const user = member(guild, 'player');
+  const staff = member(guild, 'mod', [store.data.ids.mod]);
+  const form = press(guild, user, 'ticket:new:bug');
+  await handle(form, store);
+  assert.equal(form.out[0][0], 'modal');
+  await handle(press(guild, user, 'ticket:form:bug', { fields: { details: 'It broke', roblox: 'player1' } }), store);
+  const [channelId] = Object.keys(store.data.tickets);
+  assert.ok(channelId);
+  const second = press(guild, user, 'ticket:new:help');
+  await handle(second, store);
+  assert.match(second.out[0][1].content, /already have/);
+
+  const stranger = press(guild, member(guild, 'stranger'), 'ticket:close', { channelId });
+  await handle(stranger, store);
+  assert.ok(store.data.tickets[channelId].open);
+  await handle(press(guild, user, 'ticket:close', { channelId }), store);
+  assert.equal(store.data.tickets[channelId].open, false);
+  await handle(press(guild, user, 'ticket:delete', { channelId }), store);
+  assert.ok(guild.channels.cache.has(channelId), 'players cannot delete');
+  await handle(press(guild, staff, 'ticket:reopen', { channelId }), store);
+  assert.ok(store.data.tickets[channelId].open);
+  await handle(press(guild, staff, 'ticket:close', { channelId }), store);
+  await handle(press(guild, staff, 'ticket:delete', { channelId }), store);
+  assert.ok(!guild.channels.cache.has(channelId));
+  assert.deepEqual(store.data.tickets, {});
+});
+
+test('only staff can post, and the right role is pinged', async () => {
+  const guild = fakeGuild();
+  const store = storeFor(guild);
+  await setupServer(guild, store);
+  const fields = { title: 'Double XP', when: 'Saturday', text: 'Be there' };
+  const events = guild.channels.cache.get(store.data.ids.events);
+  await handle(press(guild, member(guild, 'u'), 'post:event:1', { fields }), store);
+  assert.equal(events.sent.size, 0);
+  await handle(press(guild, member(guild, 'm', [], [P.ManageChannels]), 'post:event:1', { fields }), store);
+  assert.deepEqual(events.sent.first().payload.allowedMentions.roles, [store.data.ids.pingEvents]);
+});
+
+test('commands are valid', () => assert.equal(COMMANDS.length, 5));

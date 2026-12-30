@@ -1,0 +1,107 @@
+'use strict';
+// Everything the bot creates in the server. Edit names, emojis and levels here.
+
+const { PermissionFlagsBits: P } = require('discord.js');
+
+// Highest role first.
+const STAFF_ROLES = [
+  { key: 'admin', emoji: '👑', text: 'Admin', color: 0xe74c3c, hoist: true, permissions: [P.ManageChannels, P.ManageRoles, P.ManageMessages, P.KickMembers, P.BanMembers, P.ModerateMembers, P.MentionEveryone] },
+  { key: 'mod', emoji: '🛡️', text: 'Moderator', color: 0x3498db, hoist: true, permissions: [P.ManageMessages, P.KickMembers, P.ModerateMembers] },
+];
+
+const LEVEL_ROLES = [
+  { level: 100, emoji: '🌟', text: 'General', color: 0xffd700 },
+  { level: 75, emoji: '🦅', text: 'Colonel', color: 0xe67e22 },
+  { level: 50, emoji: '⚔️', text: 'Major', color: 0xe91e63 },
+  { level: 35, emoji: '🎯', text: 'Captain', color: 0x9b59b6 },
+  { level: 20, emoji: '💥', text: 'Sergeant', color: 0x1abc9c },
+  { level: 10, emoji: '🔫', text: 'Corporal', color: 0x2ecc71 },
+  { level: 5, emoji: '🪖', text: 'Private', color: 0x7f8c4d },
+].map((r) => ({ ...r, key: `level${r.level}`, hoist: true, permissions: [] }));
+
+const PING_ROLES = [
+  { key: 'pingAnnouncements', emoji: '📢', text: 'Announcements', color: 0x95a5a6, permissions: [] },
+  { key: 'pingEvents', emoji: '🎉', text: 'Events', color: 0x95a5a6, permissions: [] },
+];
+
+const VERIFIED_ROLE = { key: 'verified', emoji: '✅', text: 'Verified', color: 0x57f287, permissions: [] };
+
+const ROLES = [...STAFF_ROLES, ...LEVEL_ROLES, VERIFIED_ROLE, ...PING_ROLES];
+
+// access: gate = only people who are not verified yet, open = everyone can read, read = verified can read,
+//         chat = verified can talk, staff = staff only, private = bot and server owner only
+const CATEGORIES = [
+  {
+    key: 'catStart', emoji: '🚪', text: 'Start here',
+    channels: [
+      { key: 'verify', emoji: '✅', text: 'verify', access: 'gate', topic: 'Press the button to get into the server' },
+      { key: 'rules', emoji: '📜', text: 'rules', access: 'open', topic: 'Read these before you chat' },
+      { key: 'roles', emoji: '🔔', text: 'get roles', access: 'read', topic: 'Pick which pings you want' },
+    ],
+  },
+  {
+    key: 'catInfo', emoji: '📢', text: 'Info',
+    channels: [
+      { key: 'announcements', emoji: '📢', text: 'announcements', access: 'read', topic: 'News and updates for Modern Pixel War' },
+      { key: 'events', emoji: '🎉', text: 'events', access: 'read', topic: 'Events in the game and in the server' },
+    ],
+  },
+  {
+    key: 'catCommunity', emoji: '💬', text: 'Community',
+    channels: [
+      { key: 'general', emoji: '💬', text: 'general', access: 'chat', topic: 'Talk about anything. Chatting gives you XP' },
+      { key: 'gamechat', emoji: '🎮', text: 'game chat', access: 'chat', topic: 'Talk about Modern Pixel War' },
+      { key: 'squads', emoji: '🪖', text: 'find a squad', access: 'chat', topic: 'Find people to play with' },
+      { key: 'media', emoji: '📸', text: 'clips and pics', access: 'chat', topic: 'Post your best moments' },
+      { key: 'suggestions', emoji: '💡', text: 'suggestions', access: 'chat', topic: 'What should we add to the game?' },
+    ],
+  },
+  {
+    key: 'catBot', emoji: '🤖', text: 'Bot',
+    channels: [
+      { key: 'commands', emoji: '🤖', text: 'bot commands', access: 'chat', topic: 'Use /rank and /leaderboard here' },
+      { key: 'levelups', emoji: '⭐', text: 'level ups', access: 'read', topic: 'New levels and ranks' },
+    ],
+  },
+  {
+    key: 'catSupport', emoji: '🎫', text: 'Support',
+    channels: [
+      { key: 'tickets', emoji: '🎫', text: 'create a ticket', access: 'read', topic: 'Need help? Open a private ticket' },
+    ],
+  },
+  {
+    key: 'catVoice', emoji: '🔊', text: 'Voice',
+    channels: [
+      { key: 'voiceLounge', emoji: '🔊', text: 'lounge', access: 'chat', voice: true },
+      { key: 'voiceSquad1', emoji: '🪖', text: 'squad 1', access: 'chat', voice: true, limit: 4 },
+      { key: 'voiceSquad2', emoji: '🪖', text: 'squad 2', access: 'chat', voice: true, limit: 4 },
+    ],
+  },
+  {
+    key: 'catStaff', emoji: '🛡️', text: 'Staff',
+    channels: [
+      { key: 'staffchat', emoji: '🛡️', text: 'staff chat', access: 'staff', topic: 'Staff only. Use /announce and /event to post' },
+      { key: 'ticketlogs', emoji: '📁', text: 'ticket logs', access: 'staff', topic: 'Opened, closed and deleted tickets' },
+      { key: 'data', emoji: '💾', text: 'bot data', access: 'private', topic: 'mpw-bot-data - do not delete, levels are saved here' },
+    ],
+  },
+  { key: 'catTickets', emoji: '📨', text: 'Open tickets', access: 'staff', channels: [] },
+];
+
+const RULES = [
+  '**1.** Be respectful. No bullying, hate or threats.',
+  '**2.** No spam, ads or random server invites.',
+  '**3.** Keep it safe for all ages. Nothing sexual or gory.',
+  '**4.** No cheats, exploits, scams or account trading.',
+  '**5.** Never share personal info: yours or anyone else\'s.',
+  '**6.** Follow the Discord and Roblox rules, and listen to staff.',
+];
+
+const TICKET_TYPES = [
+  { value: 'help', emoji: '❓', label: 'Help', description: 'Questions about the game or server' },
+  { value: 'bug', emoji: '🐛', label: 'Bug report', description: 'Something in the game is broken' },
+  { value: 'report', emoji: '🚨', label: 'Report a player', description: 'Cheating, scamming or bad behaviour' },
+  { value: 'purchase', emoji: '💎', label: 'Purchase problem', description: 'You bought something and did not get it' },
+];
+
+module.exports = { ROLES, STAFF_ROLES, LEVEL_ROLES, PING_ROLES, VERIFIED_ROLE, CATEGORIES, RULES, TICKET_TYPES };

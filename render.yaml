@@ -1,0 +1,14 @@
+services:
+  - type: web
+    name: modern-pixel-war-bot
+    runtime: node
+    plan: free
+    region: frankfurt
+    buildCommand: npm install --omit=dev
+    startCommand: node src/index.js
+    healthCheckPath: /
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: DISCORD_TOKEN
+        sync: false
