@@ -6,7 +6,7 @@ const {
 const { PING_ROLES } = require('./layout');
 const { bold } = require('./style');
 const { Store } = require('./store');
-const { setupServer } = require('./setup');
+const { setupServer, updateLayout } = require('./setup');
 const levels = require('./levels');
 const tickets = require('./tickets');
 const cleanup = require('./cleanup');
@@ -173,6 +173,7 @@ function createBot() {
       console.log(`Setting up ${guild.name}...`);
       await setupServer(guild, store);
     }
+    await updateLayout(guild, store).catch((e) => console.error('Layout update failed:', e.message));
     console.log(`Ready in ${guild.name}`);
   }
   const startSafely = (guild) => start(guild).catch((e) => console.error(`Start failed in ${guild.name}:`, e));

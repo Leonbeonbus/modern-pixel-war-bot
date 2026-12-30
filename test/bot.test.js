@@ -3,7 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { Collection, ChannelType, PermissionsBitField, PermissionFlagsBits: P } = require('discord.js');
 const { Store } = require('../src/store');
-const { setupServer } = require('../src/setup');
+const { setupServer, updateLayout } = require('../src/setup');
 const { handle, COMMANDS } = require('../src/bot');
 const levels = require('../src/levels');
 const { ROLES, CATEGORIES } = require('../src/layout');
@@ -33,6 +33,7 @@ function fakeGuild({ stripBrackets = false } = {}) {
       const sent = new Collection();
       const c = {
         id: id(), ...o, name: clean(o.name, o.type), sent, guild,
+        edit: async (e) => { Object.assign(c, e); if (e.name) c.name = clean(e.name, o.type); return c; },
         setName: async (n) => { c.name = clean(n, o.type); return c; },
         delete: async () => { channels.delete(c.id); },
         toString: () => `<#${c.id}>`,
@@ -243,4 +244,22 @@ test('cleanup deletes only what was listed, never its own or locked things', asy
   const unsure = run(admin);
   await handle(unsure, store);
   assert.match(unsure.out[1][1], /Run \/setup first/);
+});
+
+test('old servers get the new channel names once, and later renames are kept', async () => {
+  const guild = fakeGuild();
+  const store = storeFor(guild);
+  await setupServer(guild, store);
+  const { ids } = store.data;
+  const team = guild.channels.cache.get(ids.squads);
+  const voice = guild.channels.cache.get(ids.voiceSquad1);
+  team.name = '[🪖]old'; voice.name = 'old'; voice.userLimit = 4;
+  delete store.data.layoutVersion;
+  await updateLayout(guild, store);
+  assert.equal(team.name, '[🚩]ꜰɪɴᴅ-ᴀ-ᴛᴇᴀᴍ');
+  assert.equal(voice.name, '[🚩] ᴛᴇᴀᴍ 1');
+  assert.equal(voice.userLimit, 0);
+  team.name = 'my own name';
+  await updateLayout(guild, store);
+  assert.equal(team.name, 'my own name');
 });

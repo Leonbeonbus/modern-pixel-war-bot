@@ -113,6 +113,32 @@ async function postPanels(guild, ids) {
   }
 }
 
+// One-time renames for servers that were set up with an older layout. Later manual renames are left alone.
+const LAYOUT_VERSION = 2;
+const RENAMED = ['gamechat', 'squads', 'voiceSquad1', 'voiceSquad2'];
+
+async function updateLayout(guild, store) {
+  if (!store.data.setupDone || (store.data.layoutVersion ?? 1) >= LAYOUT_VERSION) return;
+  const { ids } = store.data;
+  let failed = false;
+  for (const ch of CATEGORIES.flatMap((c) => c.channels).filter((c) => RENAMED.includes(c.key))) {
+    const channel = guild.channels.cache.get(ids[ch.key]);
+    if (!channel) continue;
+    try {
+      await channel.edit(ch.voice
+        ? { name: voiceName(ch.emoji, ch.text), userLimit: ch.limit ?? 0 }
+        : { name: channelName(ch.emoji, ch.text, ids.brackets), topic: ch.topic });
+    } catch (error) {
+      failed = true;
+      console.error(`Could not update ${ch.key}:`, error.message);
+    }
+  }
+  if (failed) return; // tries again on the next start
+  store.data.layoutVersion = LAYOUT_VERSION;
+  await store.save();
+  console.log('Channel names updated');
+}
+
 const running = new Set();
 
 async function setupServer(guild, store) {
@@ -125,6 +151,7 @@ async function setupServer(guild, store) {
     await makeRoles(guild, ids);
     await makeChannels(guild, ids);
     await postPanels(guild, ids);
+    if (!store.data.setupDone) store.data.layoutVersion = LAYOUT_VERSION;
     store.data.setupDone = true;
     await store.save();
     return true;
@@ -133,4 +160,4 @@ async function setupServer(guild, store) {
   }
 }
 
-module.exports = { setupServer, overwrites, panels, TALK, BOT_ALLOW };
+module.exports = { setupServer, updateLayout, overwrites, panels, TALK, BOT_ALLOW };

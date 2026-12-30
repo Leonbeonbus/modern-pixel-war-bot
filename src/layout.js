@@ -50,8 +50,8 @@ const CATEGORIES = [
     key: 'catCommunity', emoji: '💬', text: 'Community',
     channels: [
       { key: 'general', emoji: '💬', text: 'general', access: 'chat', topic: 'Talk about anything. Chatting gives you XP' },
-      { key: 'gamechat', emoji: '🎮', text: 'game chat', access: 'chat', topic: 'Talk about Modern Pixel War' },
-      { key: 'squads', emoji: '🪖', text: 'find a squad', access: 'chat', topic: 'Find people to play with' },
+      { key: 'gamechat', emoji: '🎮', text: 'game chat', access: 'chat', topic: 'Capture the flag, infantry, tanks, jets and everything else in Modern Pixel War' },
+      { key: 'squads', emoji: '🚩', text: 'find a team', access: 'chat', topic: 'Find people to play capture the flag with' },
       { key: 'media', emoji: '📸', text: 'clips and pics', access: 'chat', topic: 'Post your best moments' },
       { key: 'suggestions', emoji: '💡', text: 'suggestions', access: 'chat', topic: 'What should we add to the game?' },
     ],
@@ -73,8 +73,8 @@ const CATEGORIES = [
     key: 'catVoice', emoji: '🔊', text: 'Voice',
     channels: [
       { key: 'voiceLounge', emoji: '🔊', text: 'lounge', access: 'chat', voice: true },
-      { key: 'voiceSquad1', emoji: '🪖', text: 'squad 1', access: 'chat', voice: true, limit: 4 },
-      { key: 'voiceSquad2', emoji: '🪖', text: 'squad 2', access: 'chat', voice: true, limit: 4 },
+      { key: 'voiceSquad1', emoji: '🚩', text: 'team 1', access: 'chat', voice: true },
+      { key: 'voiceSquad2', emoji: '🚩', text: 'team 2', access: 'chat', voice: true },
     ],
   },
   {
