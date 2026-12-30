@@ -146,11 +146,7 @@ function panels(ids) {
   return {
     welcome: {
       embeds: [new EmbedBuilder().setColor(0xf1c40f).setTitle(`👋 ${bold('Welcome to Modern Pixel War')}`)
-        .setDescription([
-          'We are glad you are here! This is how you get started:',
-          `**1.** Read the ${go('rules')}\n**2.** Unlock the server in ${go('verify')}\n**3.** Pick your pings in ${go('roles')}\n**4.** Say hi in ${go('general')}`,
-          `Want to roleplay in a private server? Look in ${go('squads')}.\nNeed help? Open a ticket in ${go('tickets')}.`,
-        ].join('\n\n'))],
+        .setDescription("We're glad you're here. Make yourself at home and have fun! 💛")],
       components: [],
     },
     faq: {
@@ -199,7 +195,7 @@ async function postPanels(guild, ids) {
 
 // One-time renames for servers that were set up with an older layout. Later manual renames are left alone.
 const RENAMED = { 2: ['gamechat', 'squads', 'voiceSquad1', 'voiceSquad2'], 3: ['squads'] };
-const LAYOUT_VERSION = 5;
+const LAYOUT_VERSION = 6;
 
 async function updateLayout(guild, store) {
   const from = store.data.layoutVersion ?? 1;
@@ -213,7 +209,7 @@ async function updateLayout(guild, store) {
     await guild.roles.cache.get(ids.admin)?.edit({ name: roleName(admin.emoji, admin.text) })
       .catch((error) => { failed = true; console.error('Could not rename Admin:', error.message); });
   }
-  if (from === 4) await postPanels(guild, ids); // new welcome text
+  if (from >= 4) await postPanels(guild, ids); // new welcome text
   for (const ch of CATEGORIES.flatMap((c) => c.channels).filter((c) => renamed.includes(c.key))) {
     const channel = guild.channels.cache.get(ids[ch.key]);
     if (!channel) continue;

@@ -63,8 +63,9 @@ const memberNumber = (guild) => Math.max(1, guild.memberCount - guild.roles.cach
 const welcomeCard = (user, number) => new EmbedBuilder()
   .setColor(0x57f287)
   .setTitle(`👋 ${bold('Welcome')}, ${user.displayName}!`)
-  .setDescription(`We're happy to have you here.\nYou are our **${ordinal(number)}** member.`)
-  .setThumbnail(user.displayAvatarURL({ size: 256 }));
+  .setDescription("It's lovely to have you with us. Enjoy your stay! 💚")
+  .setThumbnail(user.displayAvatarURL({ size: 256 }))
+  .setFooter({ text: `Our ${ordinal(number)} member` });
 
 async function verifyPick(interaction, store, pick) {
   const answer = pending.get(interaction.user.id);
@@ -78,7 +79,6 @@ async function verifyPick(interaction, store, pick) {
   await interaction.update({ content: `✅ You're in! Say hi in <#${ids.general}> and pick your pings in <#${ids.roles}>.`, components: [] });
   const welcome = interaction.guild.channels.cache.get(ids.welcome) ?? interaction.guild.channels.cache.get(ids.general);
   await welcome?.send({
-    content: `${interaction.user}`,
     embeds: [welcomeCard(interaction.user, memberNumber(interaction.guild))],
   }).catch((e) => console.error('Welcome message failed:', e.message));
 }

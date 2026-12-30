@@ -137,7 +137,7 @@ test('verification gives the role only for the right emoji', async () => {
   await handle(press(guild, m, `verify:pick:${await challenge()}`), store);
   const card = guild.channels.cache.get(store.data.ids.welcome).sent.last().payload.embeds[0].toJSON();
   assert.match(card.title, /newbie!$/);
-  assert.match(card.description, /\*\*3rd\*\* member/);
+  assert.equal(card.footer.text, 'Our 3rd member');
   assert.ok(card.thumbnail.url);
   assert.doesNotMatch(JSON.stringify(card), /infantry|tank|jet/i);
   assert.ok(m.roles.cache.has(store.data.ids.verified));
@@ -293,7 +293,7 @@ test('version 3 servers get the new channels, a forum and the owner role', async
     ids.suggestions = old.id;
     store.data.layoutVersion = 3;
     await updateLayout(guild, store);
-    assert.equal(store.data.layoutVersion, 5);
+    assert.equal(store.data.layoutVersion, 6);
     const suggestions = guild.channels.cache.get(store.data.ids.suggestions);
     assert.equal(suggestions.type, forums ? ChannelType.GuildForum : ChannelType.GuildText);
     assert.equal(guild.channels.cache.has(old.id), !forums, 'empty old channel is replaced only when the forum exists');
