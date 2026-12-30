@@ -23,6 +23,13 @@ const COMMANDS = [
   new SlashCommandBuilder().setName('event').setDescription('Post an event (staff)')
     .setDefaultMemberPermissions(P.ManageMessages)
     .addBooleanOption((o) => o.setName('ping').setDescription('Ping the Events role? Default: yes')),
+  [1, 2, 3, 4, 5, 6].reduce(
+    (c, n) => c.addStringOption((o) => o.setName(`answer${n}`).setDescription(`Answer ${n}`).setMaxLength(55).setRequired(n <= 2)),
+    new SlashCommandBuilder().setName('poll').setDescription('Post a poll (staff)')
+      .setDefaultMemberPermissions(P.ManageMessages)
+      .addStringOption((o) => o.setName('question').setDescription('What do you want to ask?').setMaxLength(300).setRequired(true)),
+  ).addIntegerOption((o) => o.setName('hours').setDescription('How long people can vote. Default: 24').setMinValue(1).setMaxValue(768))
+    .addBooleanOption((o) => o.setName('several').setDescription('Let people pick more than one answer')),
   new SlashCommandBuilder().setName('setup').setDescription('Create any missing roles, channels and panels (admin)')
     .setDefaultMemberPermissions(P.Administrator),
   new SlashCommandBuilder().setName('cleanup').setDescription('Delete channels and roles I did not make. Shows the list first (admin)')
@@ -57,8 +64,14 @@ async function verifyPick(interaction, store, pick) {
   await interaction.member.roles.add(ids.verified, 'Verified');
   await levels.syncRankRole(interaction.member, levels.progress(xp[interaction.user.id] ?? 0).level, ids).catch(() => {});
   await interaction.update({ content: `✅ You're in! Say hi in <#${ids.general}> and pick your pings in <#${ids.roles}>.`, components: [] });
-  const general = interaction.guild.channels.cache.get(ids.general);
-  await general?.send({ content: `🪖 ${interaction.user} just enlisted. Welcome to **Modern Pixel War**!` }).catch(() => {});
+  const welcome = interaction.guild.channels.cache.get(ids.welcome) ?? interaction.guild.channels.cache.get(ids.general);
+  await welcome?.send({
+    content: `${interaction.user}`,
+    embeds: [new EmbedBuilder().setColor(0x57f287).setTitle(`🪖 ${bold('A new soldier just enlisted')}`)
+      .setDescription(`Welcome, ${interaction.user}! Will you be infantry, a tank driver or a jet pilot?\nSay hi in <#${ids.general}>.`)
+      .setThumbnail(interaction.user.displayAvatarURL({ size: 256 }))
+      .setFooter({ text: `Member #${interaction.guild.memberCount}` })],
+  }).catch((e) => console.error('Welcome message failed:', e.message));
 }
 
 // ---------- ping roles ----------
@@ -111,6 +124,24 @@ async function publishPost(interaction, store, kind, ping) {
   return say(interaction, `Posted in ${channel}.`);
 }
 
+async function publishPoll(interaction, store) {
+  const { ids } = store.data;
+  if (!tickets.isStaff(interaction.member, ids)) return say(interaction, 'Only staff can do that.');
+  const channel = interaction.guild.channels.cache.get(ids.polls);
+  if (!channel) return say(interaction, 'The polls channel is missing. Ask an admin to run /setup.');
+  const { options } = interaction;
+  const answers = [1, 2, 3, 4, 5, 6].map((n) => options.getString(`answer${n}`)).filter(Boolean).map((text) => ({ text }));
+  await channel.send({
+    poll: {
+      question: { text: options.getString('question') },
+      answers,
+      duration: options.getInteger('hours') ?? 24,
+      allowMultiselect: options.getBoolean('several') ?? false,
+    },
+  });
+  return say(interaction, `Poll posted in ${channel}.`);
+}
+
 // ---------- routing ----------
 async function handle(interaction, store) {
   if (interaction.isChatInputCommand()) {
@@ -121,6 +152,7 @@ async function handle(interaction, store) {
       case 'event':
         if (!tickets.isStaff(interaction.member, store.data.ids)) return say(interaction, 'Only staff can do that.');
         return postForm(interaction, interaction.commandName);
+      case 'poll': return publishPoll(interaction, store);
       case 'cleanup': return cleanup.preview(interaction, store);
       case 'setup': {
         if (!interaction.member.permissions.has(P.Administrator)) return say(interaction, 'Only admins can do that.');

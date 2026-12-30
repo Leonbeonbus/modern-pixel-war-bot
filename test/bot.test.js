@@ -13,21 +13,24 @@ const id = () => String(++next);
 const json = (x) => (x?.toJSON ? x.toJSON() : x);
 
 // A small stand-in for a Discord server. stripBrackets copies Discord removing [ ] from text channel names.
-function fakeGuild({ stripBrackets = false } = {}) {
+function fakeGuild({ stripBrackets = false, forums = true } = {}) {
   const files = new Map();
   const client = { user: { id: 'bot' } };
   const roles = new Collection([['everyone', { id: 'everyone', name: '@everyone' }]]);
   const channels = new Collection();
-  const guild = { id: 'guild', name: 'Test', client, files };
+  const guild = { id: 'guild', name: 'Test', client, files, memberCount: 7 };
+  const owner = { user: { username: 'leon' }, roles: { cache: new Collection(), add: async (r) => owner.roles.cache.set(r, true) } };
+  guild.fetchOwner = async () => owner;
   const clean = (name, type) => (stripBrackets && type === ChannelType.GuildText ? name.replace(/[[\]]/g, '') : name);
 
   guild.roles = {
-    cache: roles, everyone: roles.get('everyone'), fetch: async () => roles,
-    create: async (o) => { assert.ok(o.name.length <= 100); const r = { id: id(), ...o }; roles.set(r.id, r); return r; },
+    cache: roles, setPositions: async (l) => l.forEach((x) => assert.ok(roles.has(x.role))), everyone: roles.get('everyone'), fetch: async () => roles,
+    create: async (o) => { assert.ok(o.name.length <= 100); const r = { id: id(), ...o, edit: async (e) => Object.assign(r, e) }; roles.set(r.id, r); return r; },
   };
   guild.channels = {
-    cache: channels, fetch: async () => channels,
+    cache: channels, fetch: async () => channels, setPositions: async (l) => l.forEach((x) => assert.ok(channels.has(x.channel))),
     create: async (o) => {
+      if (o.type === ChannelType.GuildForum && !forums) throw new Error('Community only');
       assert.ok(o.name.length <= 100);
       for (const w of o.permissionOverwrites ?? []) assert.ok(w.id, `missing id in ${o.name}`);
       const sent = new Collection();
@@ -208,7 +211,7 @@ test('only staff can post, and the right role is pinged', async () => {
   assert.deepEqual(events.sent.first().payload.allowedMentions.roles, [store.data.ids.pingEvents]);
 });
 
-test('commands are valid', () => assert.equal(COMMANDS.length, 6));
+test('commands are valid', () => assert.equal(COMMANDS.length, 7));
 
 test('cleanup deletes only what was listed, never its own or locked things', async () => {
   const guild = fakeGuild();
@@ -266,4 +269,59 @@ test('old servers get the new channel names once, and later renames are kept', a
   team.name = 'my own name';
   await updateLayout(guild, store);
   assert.equal(team.name, 'my own name');
+});
+
+test('version 3 servers get the new channels, a forum and the owner role', async () => {
+  for (const forums of [true, false]) {
+    const guild = fakeGuild({ forums });
+    const store = storeFor(guild);
+    await setupServer(guild, store);
+    const { ids } = store.data;
+    // Put it back to how version 3 looked.
+    for (const k of ['welcome', 'faq', 'updatelog', 'sneakpeeks', 'giveaways', 'polls', 'memes', 'fanart', 'offtopic', 'bugs', 'voiceRoleplay', 'voiceStaff', 'suggestions']) {
+      guild.channels.cache.delete(ids[k]); delete ids[k];
+    }
+    guild.roles.cache.delete(ids.owner); delete ids.owner;
+    const old = await guild.channels.create({ name: '[💡]ꜱᴜɢɢᴇꜱᴛɪᴏɴꜱ', type: ChannelType.GuildText });
+    ids.suggestions = old.id;
+    store.data.layoutVersion = 3;
+    await updateLayout(guild, store);
+    assert.equal(store.data.layoutVersion, 4);
+    const suggestions = guild.channels.cache.get(store.data.ids.suggestions);
+    assert.equal(suggestions.type, forums ? ChannelType.GuildForum : ChannelType.GuildText);
+    assert.equal(guild.channels.cache.has(old.id), !forums, 'empty old channel is replaced only when the forum exists');
+    assert.ok((await guild.fetchOwner()).roles.cache.has(store.data.ids.owner));
+    assert.equal(guild.channels.cache.get(store.data.ids.welcome).sent.size, 1);
+    assert.equal(guild.channels.cache.size, CATEGORIES.length + CATEGORIES.flatMap((c) => c.channels).length);
+  }
+});
+
+test('an old channel with messages is kept when the forum is made', async () => {
+  const guild = fakeGuild();
+  const store = storeFor(guild);
+  await setupServer(guild, store);
+  guild.channels.cache.delete(store.data.ids.suggestions);
+  const old = await guild.channels.create({ name: '[💡]ꜱᴜɢɢᴇꜱᴛɪᴏɴꜱ', type: ChannelType.GuildText });
+  await old.send({ content: 'an idea' });
+  store.data.ids.suggestions = old.id;
+  await setupServer(guild, store);
+  assert.ok(guild.channels.cache.has(old.id));
+  assert.notEqual(store.data.ids.suggestions, old.id);
+});
+
+test('polls: staff only', async () => {
+  const guild = fakeGuild();
+  const store = storeFor(guild);
+  await setupServer(guild, store);
+  const polls = guild.channels.cache.get(store.data.ids.polls);
+  const run = (m) => {
+    const i = press(guild, m, '');
+    const values = { question: 'Next map?', answer1: 'City', answer2: 'Desert' };
+    return Object.assign(i, { isChatInputCommand: () => true, commandName: 'poll', options: { getString: (k) => values[k] ?? null, getInteger: () => null, getBoolean: () => null } });
+  };
+  await handle(run(member(guild, 'u')), store);
+  assert.equal(polls.sent.size, 0);
+  await handle(run(member(guild, 'm', [store.data.ids.mod])), store);
+  const { poll } = polls.sent.first().payload;
+  assert.deepEqual([poll.answers.length, poll.duration, poll.allowMultiselect], [2, 24, false]);
 });
