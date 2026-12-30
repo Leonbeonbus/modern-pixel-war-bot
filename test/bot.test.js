@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const { Collection, ChannelType, PermissionsBitField, PermissionFlagsBits: P } = require('discord.js');
 const { Store } = require('../src/store');
 const { setupServer, updateLayout } = require('../src/setup');
-const { handle, COMMANDS } = require('../src/bot');
+const { handle, ordinal, COMMANDS } = require('../src/bot');
 const levels = require('../src/levels');
 const { ROLES, CATEGORIES } = require('../src/layout');
 
@@ -132,7 +132,14 @@ test('verification gives the role only for the right emoji', async () => {
   assert.ok(!m.roles.cache.has(store.data.ids.verified));
   await handle(press(guild, m, `verify:pick:${right}`), store);
   assert.ok(!m.roles.cache.has(store.data.ids.verified), 'an old challenge cannot be reused');
+  guild.memberCount = 4;
+  guild.roles.cache.set('botrole', { id: 'botrole', name: 'bot', tags: { botId: 'bot' } });
   await handle(press(guild, m, `verify:pick:${await challenge()}`), store);
+  const card = guild.channels.cache.get(store.data.ids.welcome).sent.last().payload.embeds[0].toJSON();
+  assert.match(card.title, /newbie!$/);
+  assert.match(card.description, /\*\*3rd\*\* member/);
+  assert.ok(card.thumbnail.url);
+  assert.doesNotMatch(JSON.stringify(card), /infantry|tank|jet/i);
   assert.ok(m.roles.cache.has(store.data.ids.verified));
 });
 
@@ -286,7 +293,7 @@ test('version 3 servers get the new channels, a forum and the owner role', async
     ids.suggestions = old.id;
     store.data.layoutVersion = 3;
     await updateLayout(guild, store);
-    assert.equal(store.data.layoutVersion, 4);
+    assert.equal(store.data.layoutVersion, 5);
     const suggestions = guild.channels.cache.get(store.data.ids.suggestions);
     assert.equal(suggestions.type, forums ? ChannelType.GuildForum : ChannelType.GuildText);
     assert.equal(guild.channels.cache.has(old.id), !forums, 'empty old channel is replaced only when the forum exists');
@@ -325,3 +332,5 @@ test('polls: staff only', async () => {
   const { poll } = polls.sent.first().payload;
   assert.deepEqual([poll.answers.length, poll.duration, poll.allowMultiselect], [2, 24, false]);
 });
+
+test('ordinals', () => assert.deepEqual([1, 2, 3, 4, 10, 11, 12, 13, 21, 22, 101, 111].map(ordinal), ['1st', '2nd', '3rd', '4th', '10th', '11th', '12th', '13th', '21st', '22nd', '101st', '111th']));

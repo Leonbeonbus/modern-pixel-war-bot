@@ -54,6 +54,18 @@ async function verifyStart(interaction, store) {
   });
 }
 
+// 1st, 2nd, 3rd, 4th, 11th, 21st...
+const ordinal = (n) => `${n}${[11, 12, 13].includes(n % 100) ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] ?? 'th'}`;
+
+// Counts people, not bots. Every bot added with permissions has its own role, which is how they are counted here.
+const memberNumber = (guild) => Math.max(1, guild.memberCount - guild.roles.cache.filter((r) => r.tags?.botId).size);
+
+const welcomeCard = (user, number) => new EmbedBuilder()
+  .setColor(0x57f287)
+  .setTitle(`👋 ${bold('Welcome')}, ${user.displayName}!`)
+  .setDescription(`We're happy to have you here.\nYou are our **${ordinal(number)}** member.`)
+  .setThumbnail(user.displayAvatarURL({ size: 256 }));
+
 async function verifyPick(interaction, store, pick) {
   const answer = pending.get(interaction.user.id);
   pending.delete(interaction.user.id);
@@ -67,10 +79,7 @@ async function verifyPick(interaction, store, pick) {
   const welcome = interaction.guild.channels.cache.get(ids.welcome) ?? interaction.guild.channels.cache.get(ids.general);
   await welcome?.send({
     content: `${interaction.user}`,
-    embeds: [new EmbedBuilder().setColor(0x57f287).setTitle(`🪖 ${bold('A new soldier just enlisted')}`)
-      .setDescription(`Welcome, ${interaction.user}! Will you be infantry, a tank driver or a jet pilot?\nSay hi in <#${ids.general}>.`)
-      .setThumbnail(interaction.user.displayAvatarURL({ size: 256 }))
-      .setFooter({ text: `Member #${interaction.guild.memberCount}` })],
+    embeds: [welcomeCard(interaction.user, memberNumber(interaction.guild))],
   }).catch((e) => console.error('Welcome message failed:', e.message));
 }
 
@@ -249,4 +258,4 @@ function createBot() {
   return { client, stores };
 }
 
-module.exports = { createBot, handle, COMMANDS };
+module.exports = { createBot, handle, ordinal, COMMANDS };
