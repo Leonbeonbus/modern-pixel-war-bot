@@ -114,14 +114,16 @@ async function postPanels(guild, ids) {
 }
 
 // One-time renames for servers that were set up with an older layout. Later manual renames are left alone.
-const LAYOUT_VERSION = 2;
-const RENAMED = ['gamechat', 'squads', 'voiceSquad1', 'voiceSquad2'];
+const RENAMED = { 2: ['gamechat', 'squads', 'voiceSquad1', 'voiceSquad2'], 3: ['squads'] };
+const LAYOUT_VERSION = 3;
 
 async function updateLayout(guild, store) {
-  if (!store.data.setupDone || (store.data.layoutVersion ?? 1) >= LAYOUT_VERSION) return;
+  const from = store.data.layoutVersion ?? 1;
+  if (!store.data.setupDone || from >= LAYOUT_VERSION) return;
+  const renamed = Object.entries(RENAMED).filter(([version]) => Number(version) > from).flatMap(([, keys]) => keys);
   const { ids } = store.data;
   let failed = false;
-  for (const ch of CATEGORIES.flatMap((c) => c.channels).filter((c) => RENAMED.includes(c.key))) {
+  for (const ch of CATEGORIES.flatMap((c) => c.channels).filter((c) => renamed.includes(c.key))) {
     const channel = guild.channels.cache.get(ids[ch.key]);
     if (!channel) continue;
     try {

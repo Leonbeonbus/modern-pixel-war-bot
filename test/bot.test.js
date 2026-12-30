@@ -256,9 +256,13 @@ test('old servers get the new channel names once, and later renames are kept', a
   team.name = '[🪖]old'; voice.name = 'old'; voice.userLimit = 4;
   delete store.data.layoutVersion;
   await updateLayout(guild, store);
-  assert.equal(team.name, '[🚩]ꜰɪɴᴅ-ᴀ-ᴛᴇᴀᴍ');
+  assert.equal(team.name, '[🎭]ꜰɪɴᴅ-ᴀ-ʀᴏʟᴇᴘʟᴀʏ');
   assert.equal(voice.name, '[🚩] ᴛᴇᴀᴍ 1');
   assert.equal(voice.userLimit, 0);
+  store.data.layoutVersion = 2;
+  voice.name = 'my voice';
+  await updateLayout(guild, store);
+  assert.equal(voice.name, 'my voice', 'only what changed since version 2 is renamed');
   team.name = 'my own name';
   await updateLayout(guild, store);
   assert.equal(team.name, 'my own name');

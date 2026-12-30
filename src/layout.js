@@ -51,7 +51,7 @@ const CATEGORIES = [
     channels: [
       { key: 'general', emoji: '💬', text: 'general', access: 'chat', topic: 'Talk about anything. Chatting gives you XP' },
       { key: 'gamechat', emoji: '🎮', text: 'game chat', access: 'chat', topic: 'Capture the flag, infantry, tanks, jets and everything else in Modern Pixel War' },
-      { key: 'squads', emoji: '🚩', text: 'find a team', access: 'chat', topic: 'Find people to play capture the flag with' },
+      { key: 'squads', emoji: '🎭', text: 'find a roleplay', access: 'chat', topic: 'Find people to roleplay with in private servers' },
       { key: 'media', emoji: '📸', text: 'clips and pics', access: 'chat', topic: 'Post your best moments' },
       { key: 'suggestions', emoji: '💡', text: 'suggestions', access: 'chat', topic: 'What should we add to the game?' },
     ],
